@@ -14,7 +14,8 @@ RUN case "$TARGETARCH" in \
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY web ./web
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+# Each CPU type has its own caches because both are built at the same time.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=registry-$TARGETARCH \
     --mount=type=cache,target=/src/target,id=target-$TARGETARCH \
     cargo zigbuild --release --locked --target "$(cat /target.txt)" \
  && cp "target/$(cat /target.txt)/release/anime-theater" /anime-theater
