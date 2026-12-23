@@ -1,0 +1,40 @@
+services:
+  anime-theater:
+    image: ghcr.io/icercat/anime-theater:latest
+    container_name: anime-theater
+    restart: unless-stopped
+    environment:
+      # 改成 NAS 上你的帳號編號。用 SSH 登入 NAS 後執行 id 可以查到。
+      PUID: "1026"
+      PGID: "100"
+      TZ: Asia/Taipei
+      # 上傳量達到檔案大小的幾倍後停止做種；0 代表下載完立刻停止。
+      SEED_RATIO: "1.0"
+      # 同時連線的使用者數量。調低可以再省一點記憶體。
+      PEER_LIMIT: "40"
+      # 下載和上傳上限（KB/秒），0 代表不限制。
+      MAX_DOWNLOAD_KBPS: "0"
+      MAX_UPLOAD_KBPS: "0"
+      # NAS 處理器較慢時設成 false，網頁版就不會轉檔。App 不需要轉檔。
+      ALLOW_TRANSCODE: "true"
+    ports:
+      - "8080:8080"
+      - "42069:42069/tcp"
+    volumes:
+      - ./config:/config
+      - ./downloads:/downloads
+    # 下載和手機、電視播放遠低於這個值；上限是留給網頁版轉檔用的。
+    mem_limit: 512m
+
+  # 透過 Cloudflare Tunnel 從外面連線。先在 .env 填入 TUNNEL_TOKEN，再執行：
+  # docker compose --profile cloudflare up -d
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: anime-theater-cloudflared
+    profiles: [cloudflare]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - anime-theater

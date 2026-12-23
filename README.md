@@ -1,0 +1,86 @@
+# 放映室（伺服器）
+
+放在 NAS 上的個人動漫觀影服務：搜尋 torrent、下載、線上觀看，下載途中就能開始播放。附網頁版，手機和電視 App 在 [anime-theater-client](https://github.com/icercat/anime-theater-client)。
+
+- **搜尋**：動漫花園、Nyaa、蜜柑計劃、ACG.RIP、萌番組、Tokyo Toshokan，也能加入自訂的 RSS 或 Torznab 網址。多站重複的結果會合併。
+- **全季下載**：專區會列出整季合集，也能把同一字幕組的單集湊成一季，一次全部加入並排隊下載。
+- **字幕**：自動載入和影片同名的字幕檔（種子附的，或你自己放進影片資料夾、`subs` 子資料夾的），支援 Big5、GBK。MKV 內嵌的字幕和音軌可以自由切換。
+- **播放**：網頁版可直接看 MKV、HEVC、FLAC 和內嵌字幕，優先選繁體中文字幕，並記住看到哪裡。
+- **省記憶體**：沒有資料庫，下載和播放的資料都不放在記憶體快取。
+
+請只下載你有權取得的內容，並遵守所在地的法律。
+
+## 安裝到 NAS
+
+需要能執行 Docker 的 NAS（Synology 的 Container Manager、QNAP 的 Container Station 等），x86-64 或 ARM64 處理器都可以。
+
+1. 在 NAS 建立資料夾，例如 `/volume1/docker/anime-theater`，放入這個專案的 [`compose.yaml`](compose.yaml)。
+2. 把 `PUID` 和 `PGID` 改成你在 NAS 上的帳號編號（SSH 登入後執行 `id` 可查到）。要換影片存放位置，就改 `./downloads` 那一行冒號左邊的路徑。
+3. 取得映像檔，擇一：
+   - **從 Release 匯入**：到 [Releases](https://github.com/icercat/anime-theater/releases) 下載符合處理器的 `anime-theater-amd64.tar.gz` 或 `anime-theater-arm64.tar.gz`，在 NAS 執行 `docker load -i 檔名`。
+   - **從 GitHub 下載**：這個專案若是私人的，要先執行 `docker login ghcr.io`，密碼填有 `read:packages` 權限的 GitHub token。
+4. 在該資料夾執行 `docker compose up -d`，或在 Container Manager 的「專案」選這個資料夾建立。
+5. 用瀏覽器開啟 `http://NAS的位址:8080`，以 **admin / admin** 登入，然後到「設定」更改密碼。
+
+想要更快的下載速度，可在路由器把 TCP 42069 轉送到 NAS。不轉送也能用。
+
+## 透過 Cloudflare 從外面使用
+
+1. 在 Cloudflare 的 Zero Trust 建立一個 Tunnel，複製它的 token。
+2. 在 `compose.yaml` 旁邊建立 `.env`，內容是 `TUNNEL_TOKEN=你的token`。
+3. 執行 `docker compose --profile cloudflare up -d`。
+4. 在 Tunnel 新增公開主機名稱，服務類型選 `HTTP`，網址填 `anime-theater:8080`。
+
+注意事項：
+
+- **預設密碼**：從外網進來時，如果密碼還是 admin，除了更改密碼，其他功能都不能用。
+- **App 連線**：不要在這個主機名稱開啟 Cloudflare Access 或驗證挑戰（例如 Bot Fight Mode），App 無法通過那些頁面。網頁版不受影響。
+- **服務條款**：Cloudflare 規定 Free、Pro、Business 方案要用指定的付費服務，才能透過它的 CDN 傳送影片（[說明](https://developers.cloudflare.com/cloudflare-one/faq/cloudflare-tunnels-faq/)）。個人自架用 Tunnel 是否算在內，說法並不一致，大量使用時帳號有被限制的風險。想避開的話，可以改用 Tailscale 或自家 VPN。
+- 只有網頁和影片會經過 Cloudflare，torrent 下載不會。
+
+## 設定
+
+都用環境變數設定，寫在 `compose.yaml` 的 `environment`。
+
+| 變數 | 預設 | 說明 |
+| --- | --- | --- |
+| `PUID`、`PGID` | 1000 | 執行身分，影響下載檔案的擁有者 |
+| `ADMIN_USER`、`ADMIN_PASSWORD` | admin | 只在第一次啟動時使用 |
+| `PEER_LIMIT` | 40 | 每個下載的連線數；調低更省記憶體 |
+| `MAX_ACTIVE_DOWNLOADS` | 3 | 同時下載的項目數，其餘排隊；直接播放的影片不用排隊 |
+| `SEED_RATIO`、`SEED_HOURS` | 1.0、24 | 達到任一條件就停止做種 |
+| `MAX_DOWNLOAD_KBPS`、`MAX_UPLOAD_KBPS` | 0 | 速度上限，0 是不限制 |
+| `ALLOW_TRANSCODE` | true | 裝置不支援影片格式時由伺服器轉檔 |
+| `TRANSCODE_HEIGHT` | 720 | 轉檔後的畫面高度 |
+| `FFMPEG_THREADS` | 2 | 轉檔使用的執行緒數 |
+| `MAX_PLAY_SESSIONS` | 2 | 網頁版可同時播放的數量 |
+| `SOCKS_PROXY` | 無 | 例如 `socks5://主機:1080`，搜尋和下載都會經過它 |
+| `BT_PORT`、`PORT` | 42069、8080 | 容器內的連接埠 |
+| `UPNP` | false | 自動在路由器開啟 BT 連接埠，需使用 host 網路 |
+
+忘記密碼時，停止容器，刪除 `config/state.json` 裡的 `user` 區塊再啟動，就會恢復成 admin / admin。
+
+## 記憶體用量
+
+在 x86-64 電腦上實測（容器內程式的常駐記憶體）：
+
+| 狀態 | 伺服器 | ffmpeg |
+| --- | --- | --- |
+| 閒置 | 6 MB | 無 |
+| 搜尋六個來源 | 11 MB | 無 |
+| 同時下載三部，合計約每秒 30 MB | 最高 45 MB | 無 |
+| 手機或電視 App 播放 | 21 MB | 無 |
+| 網頁版播放（不轉檔） | 21 MB | 約 50 MB |
+| 轉檔成 720p | 21 MB | 約 180 MB |
+
+NAS 介面顯示的數字可能更高，因為它把檔案快取也算進去；系統需要時會自動收回那部分。
+
+## 開發
+
+```sh
+cargo test
+CONFIG_DIR=./config DOWNLOAD_DIR=./downloads cargo run   # 只支援 Linux，需要 ffmpeg
+docker buildx build --platform linux/amd64,linux/arm64 .
+```
+
+`web/hls.light.min.js` 是 [hls.js](https://github.com/video-dev/hls.js) 1.7.5（Apache-2.0）。torrent 引擎是 [librqbit](https://github.com/ikatson/rqbit)（Apache-2.0）。
