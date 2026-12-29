@@ -1,6 +1,6 @@
 services:
   anime-theater:
-    image: local/anime-theater:0.1.0
+    image: ghcr.io/icercat/anime-theater:0.1.1
     container_name: anime-theater
     user: "10001:10001"
     restart: unless-stopped

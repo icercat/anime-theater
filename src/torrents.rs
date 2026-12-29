@@ -576,12 +576,20 @@ impl Engine {
     }
 
     pub fn list(&self) -> Vec<TorrentView> {
+        self.library(false)
+    }
+
+    /// Album clients can retrieve the file list and watch positions in one authenticated call.
+    pub fn library(&self, with_files: bool) -> Vec<TorrentView> {
         let mut ids: HashSet<String> = self.store.read(|s| s.library.keys().cloned().collect());
         ids.extend(self.session.with_torrents(|it| {
             it.map(|(_, t)| t.info_hash().as_string())
                 .collect::<Vec<_>>()
         }));
-        let mut out: Vec<_> = ids.iter().filter_map(|id| self.view(id, false)).collect();
+        let mut out: Vec<_> = ids
+            .iter()
+            .filter_map(|id| self.view(id, with_files))
+            .collect();
         // Newest first, but episodes of one season stay together in order.
         let mut newest: HashMap<String, i64> = HashMap::new();
         for t in &out {

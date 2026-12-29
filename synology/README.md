@@ -14,10 +14,14 @@
 ## 在 DSM 管理
 
 1. 先限制外網存取。放映室使用預設密碼時，外部訪客能以已知帳密登入並改密碼，播放和片庫功能則會受到限制。
-2. 在 Container Manager 確認本機有 `local/anime-theater:0.1.0` 映像。若只有從 v0.1.0 匯入的原始映像，請先核對映像版本並讓 YAML 的 `image` 與該映像標籤相符。
+2. 在 NAS 先拉取 `ghcr.io/icercat/anime-theater:0.1.1`，確認成功後才更新專案。若套件為私人，請用具有讀取權限的 GitHub 帳號和具有 `read:packages` 的傳統個人存取權杖登入 `ghcr.io`。請勿將權杖放進 YAML。
 3. 確認專案目錄下已有 `config` 和 `downloads`，服務帳號 UID、GID 均為 10001，必須能讀寫這兩個資料夾。不要覆蓋原有資料。
 4. 在 Container Manager 的「專案」選取 `anime-theater`，於「YAML 設定」使用隨附檔案。若專案已移除，則以原本的資料夾新增專案。由管理員決定何時啟動。
 5. 啟動後先從區網登入。請在網頁「設定」自行更改密碼，再開放外網。若需用電視從區網登入，請在 App 的「伺服器設定」清空主要網址，填入 NAS 區網位址及 `18080`。
+
+## 更新與回復
+
+設定檔固定使用版本標籤。先拉取新版映像，再在 DSM 的「YAML 設定」只改 `image`，保留帳號與資料掛載。若 GHCR 不可用，可從 [Releases](https://github.com/icercat/anime-theater/releases) 下載符合 NAS 架構的映像檔。匯入後核對版本及實際標籤，必要時將 YAML 設為該本機標籤。確認新版能正常使用前請保留舊映像及資料備份。
 
 ## 舊帳號仍存在時
 

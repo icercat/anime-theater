@@ -197,7 +197,11 @@ async fn run() -> anyhow::Result<()> {
 
 /// Public: lets apps check that an address is this very server before sending their login token.
 async fn health(State(app): State<Arc<App>>) -> Json<Value> {
-    Json(json!({ "app": "anime-theater", "id": app.store.read(|s| s.server_id.clone()) }))
+    Json(json!({
+        "app": "anime-theater",
+        "version": env!("CARGO_PKG_VERSION"),
+        "id": app.store.read(|s| s.server_id.clone())
+    }))
 }
 
 async fn shutdown() {
@@ -498,8 +502,14 @@ fn user_error(e: anyhow::Error) -> ApiError {
     ApiError::bad(format!("{e:#}"))
 }
 
-async fn list(State(app): State<Arc<App>>) -> Json<Value> {
-    Json(json!(app.engine.list()))
+#[derive(Deserialize)]
+struct LibraryQuery {
+    #[serde(default)]
+    files: bool,
+}
+
+async fn list(State(app): State<Arc<App>>, Query(query): Query<LibraryQuery>) -> Json<Value> {
+    Json(json!(app.engine.library(query.files)))
 }
 
 async fn add(

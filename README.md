@@ -12,7 +12,7 @@
 
 ## 安裝到 NAS
 
-Synology Container Manager 使用本機 v0.1.0 映像時，請參閱 [DSM 專案設定與帳號說明](synology/README.md) 及 [docker-compose.yml](synology/docker-compose.yml)。以下步驟適用於一般部署。初次啟動前先限制外網存取，避免他人以預設帳密改掉密碼。
+Synology Container Manager 從 GHCR 更新映像時，請參閱 [DSM 專案設定與帳號說明](synology/README.md) 及 [docker-compose.yml](synology/docker-compose.yml)。以下步驟適用於一般部署。初次啟動前先限制外網存取，避免他人以預設帳密改掉密碼。
 
 需要能執行 Docker 的 NAS（Synology 的 Container Manager、QNAP 的 Container Station 等），x86-64 或 ARM64 處理器都可以。
 
@@ -78,6 +78,10 @@ Synology Container Manager 使用本機 v0.1.0 映像時，請參閱 [DSM 專案
 | 轉檔成 720p | 21 MB | 約 180 MB |
 
 NAS 介面顯示的數字可能更高，因為它把檔案快取也算進去；系統需要時會自動收回那部分。
+
+## 專輯與版本查詢
+
+`GET /healthz` 會傳回服務名稱、識別碼與版本。登入後使用 `GET /api/torrents?files=true` 可一次取得片庫、檔案和觀看進度。省略 `files` 時仍提供精簡清單。
 
 ## 開發
 
