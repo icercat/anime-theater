@@ -131,6 +131,8 @@ async fn run() -> anyhow::Result<()> {
         .route("/api/password", post(auth::change_password))
         .route("/api/status", get(status))
         .route("/api/search", get(search_api))
+        .route("/api/album-names", post(album_names))
+        .route("/api/media/{id}/{file}/cover", get(media::cover))
         .route(
             "/api/seasons",
             get(seasons_api)
@@ -220,6 +222,10 @@ async fn assets(request: Request) -> Response {
         "/" | "/index.html" => (
             "text/html; charset=utf-8",
             include_bytes!("../web/index.html"),
+        ),
+        "/albums.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../web/albums.js"),
         ),
         "/app.js" => (
             "text/javascript; charset=utf-8",
@@ -500,6 +506,53 @@ fn check_id(id: &str) -> ApiResult<()> {
 
 fn user_error(e: anyhow::Error) -> ApiError {
     ApiError::bad(format!("{e:#}"))
+}
+
+#[derive(Deserialize)]
+struct NameQuery {
+    keyword: String,
+}
+
+async fn album_names(
+    State(app): State<Arc<App>>,
+    Json(input): Json<NameQuery>,
+) -> ApiResult<Json<Value>> {
+    let keyword = input.keyword.trim();
+    if keyword.is_empty()
+        || keyword.chars().count() > 80
+        || keyword.contains("://")
+        || keyword.contains('@')
+        || keyword.to_ascii_lowercase().starts_with("magnet:")
+    {
+        return Err(ApiError::bad("請只輸入作品名稱，最多 80 字"));
+    }
+    let unavailable = || ApiError::bad("暫時無法查詢片名，請稍後再試");
+    // Only an explicit search term goes to Bangumi. Never forward any browser headers.
+    let response = app
+        .http
+        .post("https://api.bgm.tv/v0/search/subjects?limit=8")
+        .header(
+            header::USER_AGENT,
+            concat!(
+                "icercat/anime-theater/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/icercat/anime-theater)"
+            ),
+        )
+        .timeout(Duration::from_secs(10))
+        .json(&json!({"keyword":keyword,"sort":"match","filter":{"type":[2]}}))
+        .send()
+        .await
+        .and_then(|r| r.error_for_status())
+        .map_err(|_| unavailable())?;
+    let bytes = search::read_limited(response, 1024 * 1024)
+        .await
+        .map_err(|_| unavailable())?;
+    let data: Value = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
+    let names = data["data"].as_array().ok_or_else(unavailable)?.iter().take(8)
+        .map(|row| json!({"name":row["name"],"name_cn":row["name_cn"],"date":row["date"],"infobox":row["infobox"]}))
+        .collect();
+    Ok(Json(Value::Array(names)))
 }
 
 #[derive(Deserialize)]

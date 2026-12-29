@@ -136,3 +136,61 @@ label.stack { display: grid; gap: 6px; }
   #player.ui .cue { margin-bottom: 170px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .busy::before { animation-duration: 3s; } }
+
+/* Album shelf */
+.albums { padding-top: 10px; }
+.album-head, .album-section { display:flex; align-items:center; gap:12px; }
+.album-head { justify-content:space-between; margin-bottom:20px; }
+.album-head h1 { font-size:clamp(23px, 3vw, 31px); line-height:1.35; overflow-wrap:anywhere; }
+.album-head a { text-decoration:none; color:var(--text); }
+.album-info p { margin-top:6px; overflow-wrap:anywhere; }
+.album-section { font-size:20px; margin:24px 0 14px; }
+.album-section span { color:var(--soft); font-size:15px; font-weight:500; }
+.album-grid { display:grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,265px),1fr)); gap:26px 20px; }
+.album-card { min-width:0; padding:0; text-align:left; background:transparent; border:none; align-self:start; border-radius:12px; }
+.album-card:focus-visible { outline-offset:5px; }
+.album-art { position:relative; aspect-ratio:16 / 9; overflow:hidden; border-radius:12px; isolation:isolate; display:grid; align-content:center; justify-items:center; background:linear-gradient(125deg,#393e76,#101435); }
+.album-card:nth-child(3n+2) .album-art { background:linear-gradient(125deg,#30556d,#141935); }
+.album-card:nth-child(3n) .album-art { background:linear-gradient(125deg,#65415e,#171938); }
+.album-icon { width:17%; }
+.preview-hint { color:var(--soft); font-size:14px; }
+.album-still { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; transition:opacity .16s; }
+.album-still.loaded { opacity:1; }
+.album-count, .album-time { position:absolute; right:9px; padding:3px 9px; font-size:14px; line-height:1.55; border-radius:6px; background:#070918db; color:white; font-variant-numeric:tabular-nums; }
+.album-count { top:9px; }
+.album-time { bottom:10px; }
+.album-art progress { position:absolute; bottom:0; width:100%; height:5px; border:none; appearance:none; background:#08091b99; accent-color:var(--lamp); }
+.album-art progress::-webkit-progress-bar { background:#08091b99; }
+.album-art progress::-webkit-progress-value { background:var(--lamp); }
+.album-art progress::-moz-progress-bar { background:var(--lamp); }
+.album-title { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; font-size:18px; margin-top:9px; line-height:1.45; }
+.album-meta { display:block; margin-top:3px; color:var(--soft); font-size:15px; }
+.album-play { position:absolute; inset:0; display:grid; place-items:center; font-weight:700; opacity:0; color:white; background:#080d2370; transition:opacity .15s; }
+.album-card:is(:hover,:focus-visible) .album-play { opacity:1; }
+.album-card:is(:hover,:focus-visible) .album-title { color:var(--lamp); }
+.album-pending { margin-top:28px; }
+.album-pending a { margin:0 .35em; }
+.album-dialog { width:min(560px,92vw); max-height:86dvh; color:var(--text); border:1px solid var(--line); border-radius:16px; background:var(--night); padding:22px; }
+.album-dialog::backdrop { background:#070918b8; }
+.album-dialog .album-head { margin-bottom:10px; }
+.alias-results section { padding:12px 0; border-top:1px solid var(--line); }
+.alias-results .acts { margin-top:8px; justify-content:flex-start; flex-wrap:wrap; }
+.alias-results button { white-space:normal; overflow-wrap:anywhere; text-align:left; }
+@media (max-width:680px) {
+  .album-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:22px 12px; }
+  .album-info { align-items:start; flex-direction:column; }
+  .album-title { font-size:16px; }
+  .album-meta { font-size:13px; }
+  .album-count,.album-time { right:5px; padding:2px 6px; font-size:12px; }
+  .album-count { top:5px; }
+  .album-head { gap:6px; }
+  .album-dialog { padding:16px; }
+}
+@media (max-width:535px) {
+  .bar { flex-wrap:wrap; }
+  .bar .brand span { display:inline; }
+  .bar .brand img { width:28px; height:28px; }
+  .tabs { width:100%; justify-content:space-between; gap:0; }
+  .tabs a { padding:9px clamp(3px,1.5vw,9px); white-space:nowrap; font-size:clamp(14px,3.9vw,16px); }
+  .album-dialog .btn { padding:8px 10px; }
+}

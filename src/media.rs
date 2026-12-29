@@ -44,6 +44,7 @@ const SESSION_IDLE: Duration = Duration::from_secs(180);
 pub struct Player {
     sessions: Mutex<HashMap<String, PlaySession>>,
     probes: Mutex<HashMap<String, Probe>>,
+    covers: tokio::sync::Mutex<std::collections::VecDeque<(String, usize, bytes::Bytes)>>,
 }
 
 struct PlaySession {
@@ -229,6 +230,85 @@ fn input_for(app: &App, id: &str, index: usize) -> anyhow::Result<String> {
             app.cfg.port, app.secret
         )
     })
+}
+
+/// Generate one small still at a time. Never start a download or an HLS session for a preview.
+pub async fn cover(
+    State(app): State<Arc<App>>,
+    Path((id, index)): Path<(String, usize)>,
+) -> ApiResult<Response> {
+    crate::check_id(&id)?;
+    let (path, _, complete) = app
+        .engine
+        .locate(&id, index)
+        .map_err(|_| ApiError::not_found("找不到影片"))?;
+    if !complete || kind_of(&path.to_string_lossy()) != Kind::Video {
+        return Err(ApiError::not_found("影片尚未下載完成"));
+    }
+    let mut cache = app.player.covers.lock().await;
+    if let Some(pos) = cache.iter().position(|(k, i, _)| *i == index && k == &id)
+        && let Some(hit) = cache.remove(pos)
+    {
+        let jpeg = hit.2.clone();
+        cache.push_front(hit);
+        return Ok(([(header::CONTENT_TYPE, "image/jpeg")], jpeg).into_response());
+    }
+    for second in ["90", "0"] {
+        let mut c = command("ffmpeg");
+        c.args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-threads",
+            "1",
+            "-ss",
+            second,
+            "-i",
+        ])
+        .arg(&path)
+        .args([
+            "-map",
+            "0:V:0",
+            "-an",
+            "-sn",
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=480:270:force_original_aspect_ratio=increase,crop=480:270,setsar=1",
+            "-threads",
+            "1",
+            "-c:v",
+            "mjpeg",
+            "-q:v",
+            "5",
+            "-f",
+            "image2pipe",
+            "pipe:1",
+        ]);
+        if let Ok(data) = output(c, Duration::from_secs(8)).await
+            && data.starts_with(&[0xff, 0xd8])
+        {
+            let jpeg = bytes::Bytes::from(data);
+            cache.push_front((id, index, jpeg.clone()));
+            let mut budget = 4 * 1024 * 1024usize;
+            let keep = cache
+                .iter()
+                .take(100)
+                .take_while(|(_, _, pic)| {
+                    if pic.len() > budget {
+                        return false;
+                    }
+                    budget -= pic.len();
+                    true
+                })
+                .count();
+            cache.truncate(keep);
+            return Ok(([(header::CONTENT_TYPE, "image/jpeg")], jpeg).into_response());
+        }
+    }
+    Err(ApiError::not_found("無法產生縮圖"))
 }
 
 // ---- probing ----

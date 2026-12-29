@@ -86,12 +86,13 @@ function readTitle(title) {
 const state = { me: undefined, q: "", target: "torrent", source: "", sort: "date", res: null, busy: false, sources: [], open: new Set(), picks: {}, limit: 60, sq: "", seasons: null };
 let poll, searching;
 
-const TABS = [["#search", "搜尋"], ["#season", "全季"], ["#library", "我的影片"], ["#settings", "設定"]];
-const route = () => (TABS.some(([k]) => k === location.hash) ? location.hash : "#search");
-window.addEventListener("hashchange", () => render());
+const TABS = [["#search", "搜尋"], ["#season", "全季"], ["#library", "我的影片"], ["#albums", "我的專輯"], ["#settings", "設定"]];
+const route = () => location.hash.startsWith("#albums/") ? "#albums" : (TABS.some(([k]) => k === location.hash) ? location.hash : "#search");
+window.addEventListener("hashchange", () => { closePlayer(); render(); });
 
 function render() {
   clearTimeout(poll);
+  Albums.leave();
   const app = $("#app");
   if (!state.me) return app.replaceChildren(loginView());
   const here = state.me.must_change_password ? "#settings" : route();
@@ -104,7 +105,7 @@ function render() {
       ? "你正從外網連線，而且密碼還是預設的 admin。請先換一組新密碼，才能繼續使用。"
       : ["目前使用預設密碼，任何知道網址的人都能登入。", here !== "#settings" && h("a", { href: "#settings" }, "更改密碼")]),
     main));
-  ({ "#search": searchView, "#season": seasonView, "#library": libraryView, "#settings": settingsView })[here](main);
+  ({ "#search": searchView, "#season": seasonView, "#library": libraryView, "#albums": Albums.view, "#settings": settingsView })[here](main);
 }
 
 // ---- login ----
@@ -121,7 +122,6 @@ function loginView() {
         state.me = await api("/me");
         await loadSources();
         render();
-        if (!state.res && !state.me.must_change_password) runSearch();
       } catch (err) { error.textContent = err.message; button.disabled = false; }
     },
   },

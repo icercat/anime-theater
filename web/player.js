@@ -22,9 +22,9 @@ const scriptName = (t) => ({ CHT: "繁體中文", TC: "繁體中文", BIG5: "繁
 
 let current = null;
 function closePlayer() { current?.close(); }
-function openPlayer(torrent, file) {
+function openPlayer(torrent, file, queue = null) {
   closePlayer();
-  current = new Player(torrent, file);
+  current = new Player(torrent, file, queue);
   current.load();
 }
 
@@ -43,7 +43,7 @@ function parseVtt(text) {
 }
 
 class Player {
-  constructor(torrent, file) {
+  constructor(torrent, file, queue) {
     this.t = torrent; this.file = file; this.base = `/media/${torrent.id}/${file}`;
     this.offset = 0; this.cues = []; this.sub = ""; this.audio = 0; this.quality = "auto"; this.run = 0; this.duration = 0;
     this.root = $("#player");
@@ -57,7 +57,8 @@ class Player {
     this.audSel = h("select", { "aria-label": "音軌", onchange: () => { this.audio = +this.audSel.value; this.start(this.now()); } });
     this.qSel = h("select", { "aria-label": "畫質", onchange: () => { this.quality = this.qSel.value; this.start(this.now()); } });
     const videos = (torrent.files ?? []).filter((f) => f.kind === "video"), i = videos.findIndex((f) => f.index === file);
-    this.next = (i >= 0 && videos[i + 1]) || (torrent.next ? { item: torrent.next } : null);
+    this.queue = queue;
+    this.next = queue ? queue[0] : (i >= 0 && videos[i + 1]) || (torrent.next ? { item: torrent.next } : null);
     this.titleEl = h("span", {}, (torrent.files?.find((f) => f.index === file)?.path ?? torrent.title).split("/").pop());
     this.root.replaceChildren(this.v, this.cue, this.msg,
       h("div.top", {}, icon("back", "返回", () => { this.close(); render(); }), this.titleEl),
@@ -97,6 +98,7 @@ class Player {
     e.preventDefault(); f(); this.showUi();
   }
   async goNext() {
+    if (this.queue) return openPlayer(this.next.t, this.next.f.index, this.queue.slice(1));
     if (!this.next.item) return openPlayer(this.t, this.next.index);
     // The next episode of the season is an item of its own.
     const d = await fetch("/api/torrents/" + this.next.item).then((r) => r.json()).catch(() => ({}));
@@ -133,7 +135,7 @@ class Player {
     this.canCopy = !!p.video?.mse && !!(window.ManagedMediaSource ?? window.MediaSource)?.isTypeSupported(`video/mp4; codecs="${p.video.mse}"`);
     this.qSel.replaceChildren(h("option", { value: "auto" }, "原始畫質"), h("option", { value: "low" }, "省流量"));
     this.qSel.hidden = !this.info.allow_transcode || !this.canCopy;
-    const w = this.info.watched, resume = w && w.position > 30 && w.position < w.duration * 0.95 ? w.position : 0;
+    const w = this.info.watched, resume = w && w.position > 30 && w.position <= w.duration * (this.queue ? 0.90 : 0.95) ? w.position : 0;
     await this.start(resume);
     if (resume) toast(`從 ${clock(resume)} 繼續播放`);
   }
@@ -232,6 +234,7 @@ class Player {
   }
   save() {
     if (this.pending != null || !this.duration || this.now() < 5) return;
+    if (this.queue) Albums.saved(this.t.id, this.file, this.now(), this.duration);
     api(this.base + "/progress", { method: "PUT", body: { position: this.now(), duration: this.duration } }).catch(() => {});
   }
   stopSession() {
