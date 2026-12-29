@@ -85,6 +85,8 @@ pub struct TorrentView {
     pub done: u64,
     pub down_bps: u64,
     pub up_bps: u64,
+    pub uploaded_bytes: u64,
+    pub seeding: bool,
     pub peers: u32,
     pub videos: usize,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -97,10 +99,49 @@ enum Pending {
     Failed(String),
 }
 
+/// The engine counter is per live session, and falls back to zero on pause.
+#[derive(Default)]
+struct UploadMeter {
+    total: u64,
+    last: u64,
+    saved: u64,
+    since: Option<Instant>,
+}
+
+impl UploadMeter {
+    fn restored(total: u64) -> Self {
+        Self {
+            total,
+            saved: total,
+            ..Self::default()
+        }
+    }
+
+    fn observe(&mut self, session: u64) {
+        let delta = session.checked_sub(self.last).unwrap_or(session);
+        self.total = self.total.saturating_add(delta);
+        self.last = session;
+    }
+
+    fn reached(&mut self, finished: bool, size: u64, ratio: f64, hours: u64) -> bool {
+        if !finished || size == 0 {
+            self.since = None;
+            return false;
+        }
+        let age = self.since.get_or_insert_with(Instant::now).elapsed();
+        let uploaded = if ratio == 1.0 {
+            self.total >= size
+        } else {
+            self.total as f64 >= ratio * size as f64
+        };
+        uploaded || (hours > 0 && age.as_secs() >= hours.saturating_mul(3600))
+    }
+}
+
 pub struct Engine {
     session: Arc<Session>,
     pending: Mutex<HashMap<String, Pending>>,
-    seeding_since: Mutex<HashMap<String, Instant>>,
+    uploads: Mutex<HashMap<String, UploadMeter>>,
     store: Arc<Store>,
     http: reqwest::Client,
     meta_dir: PathBuf,
@@ -174,7 +215,7 @@ impl Engine {
         let engine = Arc::new(Self {
             session,
             pending: Mutex::default(),
-            seeding_since: Mutex::default(),
+            uploads: Mutex::default(),
             store,
             http,
             meta_dir: cfg.config_dir.join("meta"),
@@ -217,7 +258,60 @@ impl Engine {
     }
 
     pub async fn stop(&self) {
+        for t in self.all_handles() {
+            if !t.is_paused() {
+                self.record_upload(&t, false);
+            }
+        }
+        self.flush_uploads();
         self.session.stop().await;
+    }
+
+    fn all_handles(&self) -> Vec<Arc<ManagedTorrent>> {
+        self.session
+            .with_torrents(|it| it.map(|(_, t)| t.clone()).collect())
+    }
+
+    fn record_upload(&self, t: &ManagedTorrent, pausing: bool) {
+        let id = t.info_hash().as_string();
+        let bytes = t.stats().uploaded_bytes;
+        let mut uploads = self.uploads.lock().unwrap();
+        let m = uploads
+            .entry(id.clone())
+            .or_insert_with(|| self.restored_upload(&id));
+        m.observe(bytes);
+        if pausing {
+            m.last = 0;
+            m.since = None;
+        }
+    }
+
+    fn restored_upload(&self, id: &str) -> UploadMeter {
+        UploadMeter::restored(
+            self.store
+                .read(|s| s.uploaded.get(id).copied().unwrap_or(0)),
+        )
+    }
+
+    fn flush_uploads(&self) {
+        let mut meters = self.uploads.lock().unwrap();
+        if meters.values().all(|m| m.saved == m.total) {
+            return;
+        }
+        let result = self.store.update(|s| {
+            for (id, m) in meters.iter() {
+                if m.total != m.saved && s.library.contains_key(id) {
+                    s.uploaded.insert(id.clone(), m.total);
+                }
+            }
+        });
+        if let Err(e) = result {
+            tracing::warn!("cannot save upload counters: {e:#}");
+        } else {
+            for meter in meters.values_mut() {
+                meter.saved = meter.total;
+            }
+        }
     }
 
     /// Read a .torrent file without starting it.
@@ -551,7 +645,11 @@ impl Engine {
             return Ok(());
         }
         if paused {
-            self.session.pause(&t).await
+            self.record_upload(&t, false);
+            self.session.pause(&t).await?;
+            self.record_upload(&t, true);
+            self.flush_uploads();
+            Ok(())
         } else {
             self.session.unpause(&t).await
         }
@@ -567,7 +665,9 @@ impl Engine {
                 .delete(TorrentIdOrHash::parse(id)?, files)
                 .await?;
         }
+        self.uploads.lock().unwrap().remove(id);
         self.store.update(|s| {
+            s.uploaded.remove(id);
             s.library.remove(id);
             s.queue.retain(|q| q != id);
             let prefix = format!("{id}:");
@@ -619,6 +719,8 @@ impl Engine {
             done: 0,
             down_bps: 0,
             up_bps: 0,
+            uploaded_bytes: 0,
+            seeding: false,
             peers: 0,
             videos: 0,
             files: Vec::new(),
@@ -644,6 +746,14 @@ impl Engine {
             };
             v.error = s.error;
             (v.size, v.done) = (s.total_bytes, s.progress_bytes);
+            v.seeding = s.finished && s.live.is_some();
+            v.uploaded_bytes = self
+                .uploads
+                .lock()
+                .unwrap()
+                .get(id)
+                .map(|m| m.total)
+                .unwrap_or_else(|| self.restored_upload(id).total);
             if let Some(l) = s.live {
                 // `mbps` is MiB per second.
                 v.down_bps = (l.download_speed.mbps * 1048576.0) as u64;
@@ -730,35 +840,46 @@ impl Engine {
         .context("找不到檔案")
     }
 
-    /// Start queued downloads, and stop seeding once the share ratio or the time limit is reached; frees peers and memory.
+    /// Check the ratio only after completion. Never resume manually paused jobs.
     pub async fn housekeeping(self: Arc<Self>, ratio: f64, hours: u64) {
-        let limit = Duration::from_secs(hours * 3600);
+        let mut next_queue = Instant::now();
+        let mut next_flush = Instant::now() + Duration::from_secs(60);
         loop {
-            tokio::time::sleep(Duration::from_secs(10)).await;
-            self.run_queue().await;
-            let live: Vec<_> = self
-                .session
-                .with_torrents(|it| it.map(|(_, t)| t.clone()).collect::<Vec<_>>())
-                .into_iter()
-                .filter(|t| !t.is_paused() && t.stats().finished)
-                .collect();
-            for t in live {
-                let id = t.info_hash().as_string();
-                let since = *self
-                    .seeding_since
-                    .lock()
-                    .unwrap()
-                    .entry(id.clone())
-                    .or_insert_with(Instant::now);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if Instant::now() >= next_queue {
+                self.run_queue().await;
+                next_queue = Instant::now() + Duration::from_secs(10);
+            }
+            let mut stopped = false;
+            for t in self.all_handles() {
+                if t.is_paused() {
+                    continue;
+                }
                 let s = t.stats();
-                if s.uploaded_bytes as f64 >= ratio * s.total_bytes as f64
-                    || since.elapsed() >= limit
-                {
-                    self.seeding_since.lock().unwrap().remove(&id);
+                if s.live.is_none() {
+                    continue;
+                }
+                let id = t.info_hash().as_string();
+                let stop = {
+                    let mut meters = self.uploads.lock().unwrap();
+                    let m = meters
+                        .entry(id.clone())
+                        .or_insert_with(|| self.restored_upload(&id));
+                    m.observe(s.uploaded_bytes);
+                    m.reached(s.finished, s.total_bytes, ratio, hours)
+                };
+                if stop && t.stats().finished && !t.is_paused() {
                     if let Err(e) = self.session.pause(&t).await {
                         tracing::warn!("cannot stop seeding {id}: {e:#}");
+                    } else {
+                        self.record_upload(&t, true);
+                        stopped = true;
                     }
                 }
+            }
+            if stopped || Instant::now() >= next_flush {
+                self.flush_uploads();
+                next_flush = Instant::now() + Duration::from_secs(60);
             }
         }
     }
@@ -823,6 +944,46 @@ fn with_subtitles(mut files: HashSet<usize>, all: &[String]) -> HashSet<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seed_one_copy_not_before_completion() {
+        let mut m = UploadMeter::default();
+        m.observe(99);
+        assert!(!m.reached(true, 100, 1.0, 0));
+        m.observe(100);
+        assert!(!m.reached(false, 100, 1.0, 0));
+        assert!(m.reached(true, 100, 1.0, 0));
+        assert!(!m.reached(true, 200, 1.0, 0));
+        m.observe(210);
+        assert!(m.reached(true, 200, 1.0, 0));
+    }
+
+    #[test]
+    fn no_implicit_deadline_and_optional_legacy_limits() {
+        let mut m = UploadMeter {
+            since: Some(Instant::now() - Duration::from_secs(25 * 3600)),
+            ..Default::default()
+        };
+        assert!(!m.reached(true, 100, 1.0, 0));
+        assert!(m.reached(true, 100, 1.0, 24));
+        assert!(m.reached(true, 100, 0.0, 0));
+        assert!(!m.reached(false, 100, 0.0, 0));
+    }
+
+    #[test]
+    fn keep_credit_after_pause_and_restart() {
+        let mut m = UploadMeter::default();
+        m.observe(40);
+        m.observe(40);
+        m.observe(0);
+        m.observe(20);
+        assert_eq!(m.total, 60);
+        let mut restarted = UploadMeter::restored(m.total);
+        restarted.observe(39);
+        assert!(!restarted.reached(true, 100, 1.0, 0));
+        restarted.observe(40);
+        assert!(restarted.reached(true, 100, 1.0, 0));
+    }
 
     #[test]
     fn natural_order() {

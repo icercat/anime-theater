@@ -59,6 +59,8 @@ pub struct State {
     pub queue: Vec<String>,
     /// "<info hash>:<file index>" -> playback position.
     pub progress: BTreeMap<String, Progress>,
+    /// Upload credit per torrent, including completed sessions.
+    pub uploaded: BTreeMap<String, u64>,
 }
 
 /// A small JSON file is enough for one user and avoids keeping a database in memory.

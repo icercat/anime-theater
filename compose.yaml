@@ -13,6 +13,7 @@ services:
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-admin}"
       # 上傳量達到檔案大小的幾倍後停止做種；0 代表下載完立刻停止。
       SEED_RATIO: "1.0"
+      SEED_HOURS: "0"
       # 同時連線的使用者數量。調低可以再省一點記憶體。
       PEER_LIMIT: "40"
       # 下載和上傳上限（KB/秒），0 代表不限制。

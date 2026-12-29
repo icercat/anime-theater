@@ -1,6 +1,6 @@
 services:
   anime-theater:
-    image: ghcr.io/icercat/anime-theater:0.1.1
+    image: ghcr.io/icercat/anime-theater:0.1.2
     container_name: anime-theater
     user: "10001:10001"
     restart: unless-stopped
@@ -13,7 +13,8 @@ services:
       ALLOW_TRANSCODE: "true"
       PEER_LIMIT: "40"
       UPNP: "false"
-      SEED_RATIO: "0"
+      SEED_RATIO: "1.0"
+      SEED_HOURS: "0"
     # The application reads the initial credentials only when no account exists.
     entrypoint:
       - /sbin/tini

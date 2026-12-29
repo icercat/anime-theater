@@ -52,7 +52,7 @@ Synology Container Manager 從 GHCR 更新映像時，請參閱 [DSM 專案設�
 | `ADMIN_USER`、`ADMIN_PASSWORD` | admin | 只在第一次啟動時使用 |
 | `PEER_LIMIT` | 40 | 每個下載的連線數；調低更省記憶體 |
 | `MAX_ACTIVE_DOWNLOADS` | 3 | 同時下載的項目數，其餘排隊；直接播放的影片不用排隊 |
-| `SEED_RATIO`、`SEED_HOURS` | 1.0、24 | 達到任一條件就停止做種 |
+| `SEED_RATIO`、`SEED_HOURS` | 1.0、0 | 每個項目完成後，上傳累計達所選內容大小即停止。0 小時表示無時間限制，比例設 0 則完成後即停 |
 | `MAX_DOWNLOAD_KBPS`、`MAX_UPLOAD_KBPS` | 0 | 速度上限，0 是不限制 |
 | `ALLOW_TRANSCODE` | true | 裝置不支援影片格式時由伺服器轉檔 |
 | `TRANSCODE_HEIGHT` | 720 | 轉檔後的畫面高度 |

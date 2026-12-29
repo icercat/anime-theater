@@ -49,7 +49,7 @@ impl Config {
             max_download_kbps: var("MAX_DOWNLOAD_KBPS", 0),
             max_upload_kbps: var("MAX_UPLOAD_KBPS", 0),
             seed_ratio: var("SEED_RATIO", 1.0),
-            seed_hours: var("SEED_HOURS", 24),
+            seed_hours: var("SEED_HOURS", 0),
             allow_transcode: var("ALLOW_TRANSCODE", true),
             transcode_height: var("TRANSCODE_HEIGHT", 720),
             ffmpeg_threads: var("FFMPEG_THREADS", 2),
