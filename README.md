@@ -12,6 +12,8 @@
 
 ## 安裝到 NAS
 
+Synology Container Manager 使用本機 v0.1.0 映像時，請參閱 [DSM 專案設定與帳號說明](synology/README.md) 及 [docker-compose.yml](synology/docker-compose.yml)。以下步驟適用於一般部署。初次啟動前先限制外網存取，避免他人以預設帳密改掉密碼。
+
 需要能執行 Docker 的 NAS（Synology 的 Container Manager、QNAP 的 Container Station 等），x86-64 或 ARM64 處理器都可以。
 
 1. 在 NAS 建立資料夾，例如 `/volume1/docker/anime-theater`，放入這個專案的 [`compose.yaml`](compose.yaml)。
@@ -20,7 +22,9 @@
    - **從 Release 匯入**：到 [Releases](https://github.com/icercat/anime-theater/releases) 下載符合處理器的 `anime-theater-amd64.tar.gz` 或 `anime-theater-arm64.tar.gz`，在 NAS 執行 `docker load -i 檔名`。
    - **從 GitHub 下載**：這個專案若是私人的，要先執行 `docker login ghcr.io`，密碼填有 `read:packages` 權限的 GitHub token。
 4. 在該資料夾執行 `docker compose up -d`，或在 Container Manager 的「專案」選這個資料夾建立。
-5. 用瀏覽器開啟 `http://NAS的位址:8080`，以 **admin / admin** 登入，然後到「設定」更改密碼。
+5. 用瀏覽器開啟 `http://NAS的位址:18080`，以 **admin / admin** 登入，然後到「設定」更改密碼。
+
+主機連接埠預設為 `18080`。若需沿用舊版，請在 Compose 的 `.env` 內設定 `WEB_PORT=8080`。容器內仍使用 8080。
 
 想要更快的下載速度，可在路由器把 TCP 42069 轉送到 NAS。不轉送也能用。
 
@@ -58,7 +62,7 @@
 | `BT_PORT`、`PORT` | 42069、8080 | 容器內的連接埠 |
 | `UPNP` | false | 自動在路由器開啟 BT 連接埠，需使用 host 網路 |
 
-忘記密碼時，停止容器，刪除 `config/state.json` 裡的 `user` 區塊再啟動，就會恢復成 admin / admin。
+忘記密碼時，先關閉外網入口並停止容器，備份 `config/state.json`。移除其中的 `user` 和 `sessions` 欄位後重新啟動，會依 `ADMIN_USER` 和 `ADMIN_PASSWORD` 建立帳號，兩者預設均為 `admin`。
 
 ## 記憶體用量
 

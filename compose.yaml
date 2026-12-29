@@ -8,6 +8,9 @@ services:
       PUID: "1026"
       PGID: "100"
       TZ: Asia/Taipei
+      # 只有還沒有帳號的第一次啟動會使用此處設定。
+      ADMIN_USER: "${ADMIN_USER:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-admin}"
       # 上傳量達到檔案大小的幾倍後停止做種；0 代表下載完立刻停止。
       SEED_RATIO: "1.0"
       # 同時連線的使用者數量。調低可以再省一點記憶體。
@@ -18,7 +21,7 @@ services:
       # NAS 處理器較慢時設成 false，網頁版就不會轉檔。App 不需要轉檔。
       ALLOW_TRANSCODE: "true"
     ports:
-      - "8080:8080"
+      - "${WEB_PORT:-18080}:8080"
       - "42069:42069/tcp"
     volumes:
       - ./config:/config

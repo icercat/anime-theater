@@ -1,0 +1,43 @@
+services:
+  anime-theater:
+    image: local/anime-theater:0.1.0
+    container_name: anime-theater
+    user: "10001:10001"
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Taipei
+      PUID: "10001"
+      PGID: "10001"
+      ADMIN_USER: "admin"
+      ADMIN_PASSWORD: "admin"
+      ALLOW_TRANSCODE: "true"
+      PEER_LIMIT: "40"
+      UPNP: "false"
+      SEED_RATIO: "0"
+    # The application reads the initial credentials only when no account exists.
+    entrypoint:
+      - /sbin/tini
+      - --
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        exec /entrypoint.sh
+    ports:
+      - "18080:8080"
+    volumes:
+      - type: bind
+        source: /volume1/docker/anime-theater/config
+        target: /config
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /volume1/docker/anime-theater/downloads
+        target: /downloads
+        bind:
+          create_host_path: false
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
