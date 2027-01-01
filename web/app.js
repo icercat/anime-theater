@@ -144,8 +144,8 @@ function searchView(main) {
     h("div.tools", {},
       h("select.field", { "aria-label": "搜尋範圍", onchange: (e) => { state.target = e.target.value; state.res = null; render(); runSearch(); } },
         [["torrent", "搜尋 Torrent"], ["library", "搜尋我的影片"]].map(([v, t]) => h("option", { value: v, selected: v === state.target }, t))),
-      state.target === "torrent" && [["", "全部來源"], ...state.sources.filter((s) => s.enabled).map((s) => [s.id, s.name])].map(([id, name]) =>
-        h("button.chip", { type: "button", "aria-pressed": String(state.source === id), onclick: () => { state.source = id; render(); runSearch(); } }, name)),
+      state.target === "torrent" && [["", "全部來源"], ...state.sources.filter((s) => s.enabled).map((s) => [s.id, s.name, s.description])].map(([id, name, description]) =>
+        h("button.chip", { type: "button", title: description, "aria-pressed": String(state.source === id), onclick: () => { state.source = id; render(); runSearch(); } }, name)),
       state.target === "torrent" && h("select.field.push", { "aria-label": "排序", onchange: (e) => { state.sort = e.target.value; drawResults(); } },
         [["date", "最新的在前"], ["seeders", "做種多的在前"], ["size", "檔案小的在前"]].map(([v, t]) => h("option", { value: v, selected: v === state.sort }, t)))),
     results);
@@ -365,7 +365,8 @@ function settingsView(main) {
         h("label.stack", {}, "RSS 或 Torznab 網址，用 {query} 代表搜尋文字", h("input.field", { name: "url", required: true, placeholder: "https://example.com/rss?q={query}" })),
         h("div", {}, h("button.btn", { type: "submit" }, "加入來源")));
       src.replaceChildren(h("div", {}, state.sources.map((s) => h("div.check", {},
-        h("label.check", {}, h("input", { type: "checkbox", checked: s.enabled, onchange: attempt(async (e) => { await api("/sources/" + s.id, { method: "PUT", body: { enabled: e.target.checked } }); await loadSources(); }) }), s.name),
+        h("label.check", {}, h("input", { type: "checkbox", checked: s.enabled, onchange: attempt(async (e) => { await api("/sources/" + s.id, { method: "PUT", body: { enabled: e.target.checked } }); await loadSources(); if (!state.sources.some(src => src.enabled && src.id === state.source)) { state.source = ""; state.res = null; } }) }),
+          h("span", {}, s.name, s.description && h("span.small.soft", {}, "　", s.description))),
         !s.builtin && h("button.btn.danger", { onclick: attempt(async () => { await api("/sources/" + s.id, { method: "DELETE" }); await loadSources(); draw(); }) }, "移除")))), add);
     };
     draw();

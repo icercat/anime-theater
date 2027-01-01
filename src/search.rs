@@ -1,4 +1,4 @@
-//! Torrent search across anime trackers. Pages are scanned as text instead of being parsed into a
+//! Search across anime and general-purpose indexes. Pages are scanned as text instead of being parsed into a
 //! DOM, so a search needs little more memory than the downloaded page itself.
 
 use std::{collections::HashMap, time::Duration};
@@ -8,6 +8,8 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 
 use crate::store::CustomSource;
+
+mod providers;
 
 const MAX_PAGE: usize = 4 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -32,6 +34,11 @@ enum Kind {
     Dmhy,
     Rss,
     Bangumi,
+    Knaben,
+    PirateBay,
+    Lime,
+    Yts,
+    Eztv,
 }
 
 pub struct Builtin {
@@ -61,7 +68,7 @@ pub const BUILTIN: &[Builtin] = &[
     },
     Builtin {
         id: "nyaa",
-        name: "Nyaa",
+        name: "Nyaa.si",
         kind: Kind::Rss,
         search: "https://nyaa.si/?page=rss&c=1_0&f=0&q={query}",
         latest: "https://nyaa.si/?page=rss&c=1_0&f=0",
@@ -94,7 +101,65 @@ pub const BUILTIN: &[Builtin] = &[
         search: "https://www.tokyotosho.info/rss.php?filter=1&terms={query}",
         latest: "https://www.tokyotosho.info/rss.php?filter=1",
     },
+    Builtin {
+        id: "1337x",
+        name: "1337x",
+        kind: Kind::Knaben,
+        search: "https://api.knaben.org/v2/search?t=1337x&s=50&q={query}",
+        latest: "https://api.knaben.org/v2/browse?t=1337x&s=50",
+    },
+    Builtin {
+        id: "thepiratebay",
+        name: "The Pirate Bay",
+        kind: Kind::PirateBay,
+        search: "https://apibay.org/q.php?q={query}&cat=0",
+        latest: "https://apibay.org/precompiled/data_top100_200.json",
+    },
+    Builtin {
+        id: "limetorrents",
+        name: "LimeTorrents",
+        kind: Kind::Lime,
+        search: "https://www.limetorrents.fun/searchrss/{query}/",
+        latest: "https://www.limetorrents.fun/rss/",
+    },
+    Builtin {
+        id: "knaben",
+        name: "Knaben",
+        kind: Kind::Knaben,
+        search: "https://api.knaben.org/v2/search?s=80&q={query}",
+        latest: "https://api.knaben.org/v2/browse?s=50&c=2000000,3000000,6000000",
+    },
+    Builtin {
+        id: "yts",
+        name: "YTS",
+        kind: Kind::Yts,
+        search: "https://movies-api.accel.li/api/v2/list_movies.json?limit=25&query_term={query}",
+        latest: "https://movies-api.accel.li/api/v2/list_movies.json?limit=20&sort_by=date_added",
+    },
+    Builtin {
+        id: "eztv",
+        name: "EZTV",
+        kind: Kind::Eztv,
+        search: "https://eztvx.to/api/get-torrents?limit=100&imdb_id={query}",
+        latest: "https://eztvx.to/api/get-torrents?limit=50&page=1",
+    },
 ];
+
+impl Builtin {
+    pub fn description(&self) -> &'static str {
+        match self.id {
+            "1337x" => "綜合 · 透過 Knaben 的 1337x 索引",
+            "thepiratebay" => "綜合 · 電影、影集與軟體",
+            "limetorrents" => "綜合 · RSS",
+            "knaben" => "聚合搜尋 · 跨站索引",
+            "yts" => "電影 · 依畫質與檔案大小選擇版本",
+            "eztv" => "歐美影集 · 以 TVmaze 比對劇名，也可輸入 IMDb 編號",
+            "dmhy" => "中文字幕組動漫",
+            "nyaa" => "動漫與亞洲內容",
+            _ => "動漫",
+        }
+    }
+}
 
 #[derive(Serialize)]
 pub struct SourceError {
@@ -174,23 +239,32 @@ async fn fetch_builtin(
     b: &Builtin,
     query: &str,
 ) -> anyhow::Result<Vec<Hit>> {
-    if query.is_empty() {
-        let page = get(http, b.latest).await?;
-        return Ok(if b.kind == Kind::Dmhy {
-            parse_dmhy(&page)
-        } else {
-            parse_rss(&page)
-        });
+    if b.kind == Kind::Bangumi && !query.is_empty() {
+        let req = http
+            .post(b.search)
+            .json(&serde_json::json!({ "query": query, "p": 1 }));
+        return parse_bangumi(&read(req.send().await?).await?);
     }
+    if b.kind == Kind::Eztv && !query.is_empty() {
+        return providers::eztv(http, b.search, query).await;
+    }
+    if b.kind == Kind::Lime && matches!(query, "." | "..") {
+        return Ok(Vec::new());
+    }
+    let url = if query.is_empty() {
+        b.latest.to_owned()
+    } else {
+        fill(b.search, query)
+    };
+    let page = get(http, &url).await?;
     match b.kind {
-        Kind::Dmhy => Ok(parse_dmhy(&get(http, &fill(b.search, query)).await?)),
-        Kind::Rss => Ok(parse_rss(&get(http, &fill(b.search, query)).await?)),
-        Kind::Bangumi => {
-            let req = http
-                .post(b.search)
-                .json(&serde_json::json!({ "query": query, "p": 1 }));
-            parse_bangumi(&read(req.send().await?).await?)
-        }
+        Kind::Dmhy => Ok(parse_dmhy(&page)),
+        Kind::Rss | Kind::Bangumi => Ok(parse_rss(&page)),
+        Kind::Knaben => providers::knaben(&page, b.id == "1337x"),
+        Kind::PirateBay => providers::pirate_bay(&page),
+        Kind::Lime => providers::lime(&page),
+        Kind::Yts => providers::yts(&page),
+        Kind::Eztv => providers::parse_eztv(&page, None),
     }
 }
 

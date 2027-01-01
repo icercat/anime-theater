@@ -322,13 +322,7 @@ async fn search_api(
     let (disabled, custom) = app
         .store
         .read(|s| (s.disabled_sources.clone(), s.custom_sources.clone()));
-    let use_it = |id: &str| {
-        if wanted.is_empty() {
-            !disabled.contains(id)
-        } else {
-            wanted.contains(id)
-        }
-    };
+    let use_it = |id: &str| !disabled.contains(id) && (wanted.is_empty() || wanted.contains(id));
     let builtin: Vec<_> = search::BUILTIN.iter().filter(|b| use_it(b.id)).collect();
     let custom: Vec<_> = custom.into_iter().filter(|c| use_it(&c.id)).collect();
     if builtin.is_empty() && custom.is_empty() {
@@ -409,7 +403,7 @@ async fn sources(State(app): State<Arc<App>>) -> Json<Value> {
         .read(|s| (s.disabled_sources.clone(), s.custom_sources.clone()));
     let list: Vec<_> = search::BUILTIN
         .iter()
-        .map(|b| json!({ "id": b.id, "name": b.name, "builtin": true, "enabled": !disabled.contains(b.id) }))
+        .map(|b| json!({ "id": b.id, "name": b.name, "description": b.description(), "builtin": true, "enabled": !disabled.contains(b.id) }))
         .chain(custom.iter().map(|c| {
             json!({ "id": c.id, "name": c.name, "url": c.url, "builtin": false, "enabled": !disabled.contains(&c.id) })
         }))
